@@ -4641,6 +4641,43 @@ class DiagnosticServiceTest : Test
     verifyEq(warn[0].range.start.line, 5)
   }
 
+  ** 'Str:Obj?' is a map with nullable values, not a nullable map → no warning
+  Void testMapWithNullableValuesIsNotNullableVar()
+  {
+    source :=
+      "class Foo\n" +
+      "{\n" +
+      "  Void run()\n" +
+      "  {\n" +
+      "    Str:Obj? changes := Str:Obj?[:]\n" +
+      "    if (changes.isEmpty) return\n" +
+      "  }\n" +
+      "}"
+
+    diags := svc.analyze("file:///test/Foo.fan", source, idx)
+    verifyEq(diags.findAll |d| { d.message.contains("might be null") }.size, 0)
+
+    // positive control: a real nullable local is still reported
+    nullable := source.replace("Str:Obj? changes := Str:Obj?[:]", "Str? changes := null")
+    nd := svc.analyze("file:///test/Foo.fan", nullable, idx)
+    verify(nd.any |d| { d.message.contains("'changes' might be null") })
+  }
+
+  ** Same for a parameter typed 'Str:Obj?'
+  Void testMapWithNullableValuesParamIsNotNullable()
+  {
+    source :=
+      "class Foo\n" +
+      "{\n" +
+      "  Void run(Str:Obj? opts)\n" +
+      "  {\n" +
+      "    if (opts.isEmpty) return\n" +
+      "  }\n" +
+      "}"
+    diags := svc.analyze("file:///test/Foo.fan", source, idx)
+    verifyEq(diags.findAll |d| { d.message.contains("might be null") }.size, 0)
+  }
+
   ** Nullable parameter used without null guard → warning
   Void testNullableParamUsed()
   {
@@ -4915,6 +4952,29 @@ class DiagnosticServiceTest : Test
       "Expected a warning about 'A.v1' cross-class const initializer")
     verify(constDiags[0].message.contains("may not be loaded"),
       "Warning message should mention loading order risk")
+  }
+
+  **
+  ** The cross-class const initializer warning can be switched off.
+  **
+  Void testConstInitCheckDisabledNoWarn()
+  {
+    source :=
+      "class B\n" +
+      "{\n" +
+      "  const static Str v2 := A.v1\n" +
+      "}"
+    typeIdx := ProjectIndex()
+    typeIdx.indexFile("file:///test/A.fan",
+      "class A\n" +
+      "{\n" +
+      "  const static Str v1 := \"x\"\n" +
+      "}")
+
+    off := svc.analyze("file:///test/B.fan", source, typeIdx, false, true, false)
+    verifyEq(off.findAll |d| { d.message.contains("may not be loaded") }.size, 0)
+    on := svc.analyze("file:///test/B.fan", source, typeIdx)
+    verify(on.any |d| { d.message.contains("may not be loaded") }, "enabled by default")
   }
 
   **
@@ -5530,7 +5590,7 @@ internal class DiagnosticServiceBuilderFacade
     this.service = service
   }
 
-  LspDiagnostic[] analyze(Str uri, Str source, ProjectIndex index, Bool pedanticMode := false, Bool enableUnusedImport := true)
+  LspDiagnostic[] analyze(Str uri, Str source, ProjectIndex index, Bool pedanticMode := false, Bool enableUnusedImport := true, Bool enableConstStaticInitCheck := true)
   {
     request := DiagnosticAnalyzeRequestBuilder()
       .withUri(uri)
@@ -5538,6 +5598,7 @@ internal class DiagnosticServiceBuilderFacade
       .withIndex(index)
       .withPedanticMode(pedanticMode)
       .withEnableUnusedImport(enableUnusedImport)
+      .withEnableConstStaticInitCheck(enableConstStaticInitCheck)
       .build
 
     return service.analyzeRequest(request)

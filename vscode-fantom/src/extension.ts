@@ -22,6 +22,8 @@ import { resolveJavaCmd, checkJavaAndBuildAdapterAtStartup, rebuildDebugAdapterJ
 import { SerialQueue } from './serialQueue';
 import { ShadowDir } from './shadowDir';
 import { RotatingLog } from './rotatingLog';
+import { installBundledPod, hasInstalledPod } from './podDeploy';
+import { restartForConfigChange as restartLanguageServer } from './configRestart';
 import { auditFanHome, FanHomeSnapshot } from './fanHomeAudit';
 import { FantomFileDecorationProvider } from './fileDecorations';
 
@@ -154,6 +156,8 @@ interface FinConfig {
   debounceTime?: number;
   /** Whether to warn on unused 'using' imports. Default: true. */
   enableUnusedImport?: boolean;
+  /** Whether to warn when a const static field is initialized from another class's field. Default: true. */
+  enableConstStaticInitCheck?: boolean;
 }
 
 /** Returns the absolute path to fan.config.json in the first workspace folder. */
@@ -233,7 +237,7 @@ async function readFinConfig(): Promise<FinConfig | undefined> {
   try {
     const content = fs.readFileSync(configPath, 'utf8');
     const parsed = JSON.parse(content) as FinConfig;
-    log(`Loaded fan.config.json: fanPath="${parsed.fanPath ?? '(not set, FAN_HOME will be used)'}", fanTargetBuild="${parsed.fanTargetBuild ?? ''}", debounceTime=${parsed.debounceTime ?? 2000}, enableUnusedImport=${parsed.enableUnusedImport ?? true}`);
+    log(`Loaded fan.config.json: fanPath="${parsed.fanPath ?? '(not set, FAN_HOME will be used)'}", fanTargetBuild="${parsed.fanTargetBuild ?? ''}", debounceTime=${parsed.debounceTime ?? 2000}, enableUnusedImport=${parsed.enableUnusedImport ?? true}, enableConstStaticInitCheck=${parsed.enableConstStaticInitCheck ?? true}`);
     return sanitizeFinConfig(parsed);
   } catch (e: any) {
     log(`ERROR parsing fan.config.json: ${e.message}`);
@@ -446,6 +450,7 @@ async function startLspClient(context: vscode.ExtensionContext, finConfig: FinCo
   const pedanticMode = config.get<boolean>('pedanticMode') ?? false;
   // enableUnusedImport defaults to true when absent from fan.config.json
   const enableUnusedImport = finConfig.enableUnusedImport !== false;
+  const enableConstStaticInitCheck = finConfig.enableConstStaticInitCheck !== false;
   const suppressWarningPopup = config.get<boolean>('suppressWarningPopup') ?? false;
   const inlayHints = {
     enable: config.get<boolean>('inlayHints.enable') ?? true,
@@ -476,6 +481,7 @@ async function startLspClient(context: vscode.ExtensionContext, finConfig: FinCo
       debounceMs: debounceMs || undefined,
       pedanticMode: pedanticMode,
       enableUnusedImport: enableUnusedImport,
+      enableConstStaticInitCheck: enableConstStaticInitCheck,
       suppressWarningPopup: suppressWarningPopup,
       inlayHints: inlayHints,
       formatterOptions: formatterOptions,
@@ -872,6 +878,53 @@ function parseTestMethods(filePath: string): string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * Copies the bundled language server pod into the Fantom installation selected by
+ * `finConfig` (or checks that a pod is already there). Must run for every installation
+ * the server is started against, including after fan.config.json changes `fanPath`.
+ * Returns false, after reporting the problem, when the server cannot be started.
+ */
+async function deployLspPod(context: vscode.ExtensionContext, finConfig: FinConfig): Promise<boolean> {
+  const fanExeForDeploy = resolveFanPath(finConfig);
+  if (!fanExeForDeploy) { return false; }
+  const fanHomeForDeploy = fanHomeFromExe(fanExeForDeploy);
+
+  const useBuiltIn = vscode.workspace.getConfiguration('fantom').get<boolean>('useBuiltInLspPod') ?? true;
+  if (useBuiltIn) { return deployBundledPod(context, fanHomeForDeploy); }
+
+  if (!hasInstalledPod(fanHomeForDeploy, [POD_FILE_NEW, POD_FILE_LEGACY])) {
+    const podDir = path.join(fanHomeForDeploy, 'lib', 'fan');
+    log(`ERROR: no language server pod found at ${podDir}`);
+    const choice = await vscode.window.showErrorMessage(
+      `Fantom: neither ${POD_FILE_NEW} nor ${POD_FILE_LEGACY} was found in your fan installation. Build it or enable "useBuiltInLspPod".`,
+      'Open Settings'
+    );
+    if (choice === 'Open Settings') {
+      vscode.commands.executeCommand('workbench.action.openWorkspaceSettings', { query: 'fantom.useBuiltInLspPod' });
+    }
+    return false;
+  }
+  return true;
+}
+
+/** Installs the pod bundled with the extension and reports a failure to the user. */
+function deployBundledPod(context: vscode.ExtensionContext, fanHome: string): boolean {
+  const result = installBundledPod(
+    path.join(context.extensionPath, 'bundled-pods'), fanHome, POD_FILE_NEW, POD_FILE_LEGACY);
+  if (result.ok) {
+    log(`${result.podName}: ${result.action} at ${result.targetPod}`);
+    return true;
+  }
+  log(`ERROR: ${result.reason} (${result.podName}): ${result.detail}`);
+  const message: { [reason: string]: string } = {
+    bundledMissing: 'Fantom: Built-in LSP pod not found in extension. The extension may be incomplete.',
+    targetDirMissing: `Fantom: "${result.detail}" does not exist. Check fanPath in fan.config.json.`,
+    copyFailed: `Fantom: LSP pod cannot be installed into "${path.join(fanHome, 'lib', 'fan')}". Error: ${result.detail}`,
+  };
+  vscode.window.showErrorMessage(message[result.reason]);
+  return false;
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -1551,12 +1604,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       log('fan.config.json changed, restarting LSP');
       vscode.window.showInformationMessage('Fantom: New configuration detected, restarting LSP...');
 
-      await stopClient();
-
-      const newConfig = await readFinConfig();
-      if (newConfig) {
-        await startLspClient(context, newConfig);
-      }
+      await restartLanguageServer({
+        stop: stopClient,
+        readConfig: readFinConfig,
+        deployPod: cfg => deployLspPod(context, cfg),
+        start: cfg => startLspClient(context, cfg),
+      });
     };
 
     const onFinConfigChanged = () => configRestartQueue.enqueue(restartForConfigChange)
@@ -1572,84 +1625,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   if (!finConfig) { return; }
 
   // --- Step 2: Deploy LSP pod ---
-  const fanExeForDeploy = resolveFanPath(finConfig);
-  if (!fanExeForDeploy) { return; }
-  const fanHomeForDeploy = path.dirname(path.dirname(fanExeForDeploy)); // bin/../ = home
-
-  const config = vscode.workspace.getConfiguration('fantom');
-  const useBuiltIn = config.get<boolean>('useBuiltInLspPod') ?? true;
-
-  if (useBuiltIn) {
-    const bundledNewPod = path.join(context.extensionPath, 'bundled-pods', POD_FILE_NEW);
-    const bundledLegacyPod = path.join(context.extensionPath, 'bundled-pods', POD_FILE_LEGACY);
-    const bundledPod = fs.existsSync(bundledNewPod) ? bundledNewPod : bundledLegacyPod;
-    const bundledPodName = fs.existsSync(bundledNewPod) ? POD_FILE_NEW : POD_FILE_LEGACY;
-    log(`Selected bundled pod for deployment: ${bundledPodName}`);
-    const targetDir = path.join(fanHomeForDeploy, 'lib', 'fan');
-    const targetPod = path.join(targetDir, bundledPodName);
-
-    if (!fs.existsSync(bundledPod)) {
-      log(`ERROR: bundled language server pod not found at ${bundledNewPod} or ${bundledLegacyPod}`);
-      vscode.window.showErrorMessage(
-        'Fantom: Built-in LSP pod not found in extension. The extension may be incomplete.'
-      );
-      return;
-    }
-
-    if (!fs.existsSync(targetDir)) {
-      log(`ERROR: target dir does not exist: ${targetDir}`);
-      vscode.window.showErrorMessage(
-        `Fantom: "${targetDir}" does not exist. Check fanPath in fan.config.json.`
-      );
-      return;
-    }
-
-    if (fs.existsSync(targetPod)) {
-      log(`${bundledPodName} already present at ${targetPod}`);
-      const bundledBuf = fs.readFileSync(bundledPod);
-      const targetBuf = fs.readFileSync(targetPod);
-      if (bundledBuf.equals(targetBuf)) {
-        log(`${bundledPodName} is identical to bundled version`);
-      } else {
-        try {
-          fs.copyFileSync(bundledPod, targetPod);
-          log(`Updated ${bundledPodName} at ${targetPod}`);
-        } catch (e: any) {
-          log(`ERROR updating ${bundledPodName}: ${e.message}`);
-          vscode.window.showErrorMessage(
-            `Fantom: Failed to update LSP pod at "${targetPod}". Error: ${e.message}`
-          );
-          return;
-        }
-      }
-    } else {
-      try {
-        fs.copyFileSync(bundledPod, targetPod);
-        log(`Deployed ${bundledPodName} to ${targetPod}`);
-      } catch (e: any) {
-        log(`ERROR copying ${bundledPodName}: ${e.message}`);
-        vscode.window.showErrorMessage(
-          `Fantom: LSP pod cannot be installed to "${targetPod}". Error: ${e.message}`
-        );
-        return;
-      }
-    }
-  } else {
-    const podDir = path.join(fanHomeForDeploy, 'lib', 'fan');
-    const hasNew = fs.existsSync(path.join(podDir, POD_FILE_NEW));
-    const hasLegacy = fs.existsSync(path.join(podDir, POD_FILE_LEGACY));
-    if (!hasNew && !hasLegacy) {
-      log(`ERROR: no language server pod found at ${podDir}`);
-      const choice = await vscode.window.showErrorMessage(
-        `Fantom: neither ${POD_FILE_NEW} nor ${POD_FILE_LEGACY} was found in your fan installation. Build it or enable "useBuiltInLspPod".`,
-        'Open Settings'
-      );
-      if (choice === 'Open Settings') {
-        vscode.commands.executeCommand('workbench.action.openWorkspaceSettings', { query: 'fantom.useBuiltInLspPod' });
-      }
-      return;
-    }
-  }
+  // Queued like the config-change restart, so a fan.config.json change during
+  // startup cannot run a second deployment into the same lib/fan at once.
+  let deployed = false;
+  await configRestartQueue.enqueue(async () => { deployed = await deployLspPod(context, finConfig); });
+  if (!deployed) { return; }
 
   // --- Step 3: Suggest launch.json if missing ---
   // Not awaited: the prompt waits for the user, and the language server must

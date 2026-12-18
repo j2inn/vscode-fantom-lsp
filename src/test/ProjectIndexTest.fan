@@ -1052,6 +1052,70 @@ class ProjectIndexTest : Test
     verifyEq(bounds[0], 4)
   }
 
+  Void testTextIndexerOneLineCtorDoesNotSwallowFollowingFields()
+  {
+    idx := ProjectIndex()
+    idx.indexFile("file:///One.fan",
+      "const class One : Missing\n" +
+      "{\n" +
+      "  new make(|This|? f := null) { if (f != null) f(this) }\n" +
+      "  static const One empty := One()\n" +
+      "  const Int after := 0\n" +
+      "  Void later() {}\n" +
+      "}\n")
+    verifyEq(idx.findMemberSymbol("One", "make")?.kind, SymbolKind.method)
+    verifyEq(idx.findMemberSymbol("One", "empty")?.kind, SymbolKind.field)
+    verifyEq(idx.findMemberSymbol("One", "after")?.kind, SymbolKind.field)
+    verifyEq(idx.findMemberSymbol("One", "later")?.kind, SymbolKind.method)
+  }
+
+  Void testTextIndexerOneLineMethodBodyWithoutDefaultParam()
+  {
+    idx := ProjectIndex()
+    idx.indexFile("file:///Body.fan",
+      "class Body : Missing\n" +
+      "{\n" +
+      "  Void one() { echo(1) }\n" +
+      "  Int after := 0\n" +
+      "}\n")
+    verifyEq(idx.findMemberSymbol("Body", "one")?.kind, SymbolKind.method)
+    verifyEq(idx.findMemberSymbol("Body", "after")?.kind, SymbolKind.field)
+  }
+
+  Void testTextIndexerMultiLineSignatureWithBracesOnFirstLine()
+  {
+    // The first line holds a balanced "{ }" (closure default) but the '(' is still open:
+    // the method body has not started, and its locals must stay scoped to the method.
+    idx := ProjectIndex()
+    idx.indexFile("file:///Sig.fan",
+      "class Sig : Missing\n" +
+      "{\n" +
+      "  Void multi(|Int| f := |x| { echo(x) },\n" +
+      "             Int n := 0)\n" +
+      "  {\n" +
+      "    local := n\n" +
+      "  }\n" +
+      "  Int after := 1\n" +
+      "}\n")
+    verifyEq(idx.findMemberSymbol("Sig", "multi")?.kind, SymbolKind.method)
+    verifyEq(idx.findMemberSymbol("Sig", "after")?.kind, SymbolKind.field)
+  }
+
+  Void testTextIndexerFieldInitializedWithCtorCallIsAField()
+  {
+    // Unresolvable base forces the text indexer. 'x := Foo()' is a field, not a method,
+    // and must not swallow the fields declared after it.
+    idx := ProjectIndex()
+    idx.indexFile("file:///Fld.fan",
+      "const class Fld : Missing\n" +
+      "{\n" +
+      "  static const Fld empty := Fld()\n" +
+      "  const Int after := 0\n" +
+      "}\n")
+    verifyEq(idx.findMemberSymbol("Fld", "empty")?.kind, SymbolKind.field)
+    verifyEq(idx.findMemberSymbol("Fld", "after")?.kind, SymbolKind.field)
+  }
+
   Void testTextIndexerBracesInLiteralsDoNotHideLaterMethods()
   {
     // 'class Foo : Missing' has an unresolvable base, so the text indexer is

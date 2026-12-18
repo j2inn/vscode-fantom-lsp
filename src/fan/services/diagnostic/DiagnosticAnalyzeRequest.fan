@@ -8,14 +8,16 @@ class DiagnosticAnalyzeRequest
   ProjectIndex index
   Bool pedanticMode
   Bool enableUnusedImport
+  Bool enableConstStaticInitCheck
 
-  new make(Str uri, Str source, ProjectIndex index, Bool pedanticMode := false, Bool enableUnusedImport := true)
+  new make(Str uri, Str source, ProjectIndex index, Bool pedanticMode := false, Bool enableUnusedImport := true, Bool enableConstStaticInitCheck := true)
   {
     this.uri = uri
     this.source = source
     this.index = index
     this.pedanticMode = pedanticMode
     this.enableUnusedImport = enableUnusedImport
+    this.enableConstStaticInitCheck = enableConstStaticInitCheck
   }
 }
 
@@ -29,6 +31,7 @@ class DiagnosticAnalyzeRequestBuilder
   private ProjectIndex? _index
   private Bool _pedanticMode := false
   private Bool _enableUnusedImport := true
+  private Bool _enableConstStaticInitCheck := true
 
   This withUri(Str uri)
   {
@@ -60,6 +63,12 @@ class DiagnosticAnalyzeRequestBuilder
     return this
   }
 
+  This withEnableConstStaticInitCheck(Bool enable := true)
+  {
+    this._enableConstStaticInitCheck = enable
+    return this
+  }
+
   DiagnosticAnalyzeRequest build()
   {
     uri := _uri
@@ -71,6 +80,6 @@ class DiagnosticAnalyzeRequestBuilder
     index := _index
     if (index == null) throw ArgErr("DiagnosticAnalyzeRequestBuilder: index is required")
 
-    return DiagnosticAnalyzeRequest(uri, source, index, _pedanticMode, _enableUnusedImport)
+    return DiagnosticAnalyzeRequest(uri, source, index, _pedanticMode, _enableUnusedImport, _enableConstStaticInitCheck)
   }
 }

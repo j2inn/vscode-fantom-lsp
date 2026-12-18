@@ -63,7 +63,7 @@ class DiagnosticNullableUsageValidator
         {
           typeWord := words[-2]
           varName  := words[-1]
-          if (!typeWord.isEmpty && typeWord.endsWith("?") && typeWord[0].isUpper &&
+          if (!typeWord.isEmpty && typeWord.endsWith("?") && typeWord[0].isUpper && !typeWord.contains(":") &&
               !varName.isEmpty && varName[0].isLower)
             nullableVars[varName] = true
         }
@@ -143,7 +143,7 @@ class DiagnosticNullableUsageValidator
       {
         typeWord  := parts[0]
         paramName := parts[-1]
-        if (!typeWord.isEmpty && typeWord.endsWith("?") && typeWord[0].isUpper &&
+        if (!typeWord.isEmpty && typeWord.endsWith("?") && typeWord[0].isUpper && !typeWord.contains(":") &&
             !paramName.isEmpty && paramName[0].isLower)
           nullableVars[paramName] = true
       }

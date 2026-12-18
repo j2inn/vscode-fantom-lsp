@@ -9,6 +9,13 @@ class SourceMaskTest : Test
     verifyEq(SourceMask.mask(src).size, src.size)
   }
 
+  Void testMaskBlanksDocCommentWithApostrophe()
+  {
+    // An apostrophe in a '**' doc comment must not open a char literal that swallows the code below.
+    masked := SourceMask.mask("** the model's id\nclass C { Int a }\n")
+    verifyEq(masked, "                 \nclass C { Int a }\n")
+  }
+
   Void testMaskBlanksStringContentsKeepsDelimiters()
   {
     verifyEq(SourceMask.mask("f(\"a,b\")"), "f(\"   \")")

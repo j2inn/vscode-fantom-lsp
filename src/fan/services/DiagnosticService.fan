@@ -48,7 +48,7 @@ class DiagnosticService
   ** Filters errors about types/variables that exist in the project index,
   ** since those are false positives from single-file compilation.
   **
-  LspDiagnostic[] analyze(Str uri, Str source, ProjectIndex index, Bool pedanticMode := false, Bool enableUnusedImport := true)
+  LspDiagnostic[] analyze(Str uri, Str source, ProjectIndex index, Bool pedanticMode := false, Bool enableUnusedImport := true, Bool enableConstStaticInitCheck := true)
   {
     request := DiagnosticAnalyzeRequestBuilder()
       .withUri(uri)
@@ -56,6 +56,7 @@ class DiagnosticService
       .withIndex(index)
       .withPedanticMode(pedanticMode)
       .withEnableUnusedImport(enableUnusedImport)
+      .withEnableConstStaticInitCheck(enableConstStaticInitCheck)
       .build
 
     return analyzeRequest(request)
@@ -71,6 +72,7 @@ class DiagnosticService
     index := request.index
     pedanticMode := request.pedanticMode
     enableUnusedImport := request.enableUnusedImport
+    enableConstStaticInitCheck := request.enableConstStaticInitCheck
 
     diagnostics := LspDiagnostic[,]
 
@@ -225,15 +227,19 @@ class DiagnosticService
     }
 
     // Cross-class const static initializer check: warn when a const static field
-    // is initialized from another class's field, which may not be loaded yet
-    try
+    // is initialized from another class's field, which may not be loaded yet.
+    // Gated by enableConstStaticInitCheck (default true, disabled via fan.config.json)
+    if (enableConstStaticInitCheck)
     {
-      constInitDiags := constInitValidator.checkCrossClassConstInit(source, index)
-      diagnostics.addAll(constInitDiags)
-    }
-    catch (Err e)
-    {
-      LspProtocol.logInfo("Const init check error: $e")
+      try
+      {
+        constInitDiags := constInitValidator.checkCrossClassConstInit(source, index)
+        diagnostics.addAll(constInitDiags)
+      }
+      catch (Err e)
+      {
+        LspProtocol.logInfo("Const init check error: $e")
+      }
     }
 
     // Static context check: error when 'this' or a bare instance field is used

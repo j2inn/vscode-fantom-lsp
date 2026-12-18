@@ -101,7 +101,8 @@ Create a `fan.config.json` file in the **root of your workspace**. The extension
   "fanPath": "/opt/fantom-1.0.82",
   "fanTargetBuild": "compile",
   "debounceTime": 1000,
-  "enableUnusedImport": true
+  "enableUnusedImport": true,
+  "enableConstStaticInitCheck": true
 }
 ```
 
@@ -112,6 +113,7 @@ Create a `fan.config.json` file in the **root of your workspace**. The extension
 | `fanTargetBuild`     | `string`  | `""`    | The build target passed to `fan build.fan <target>` on every save. Leave empty to run the default target.                                                                                              |
 | `debounceTime`       | `number`  | `2000`  | Milliseconds to wait after the last keystroke before running diagnostics. Lower values give faster feedback; higher values are gentler on large projects. Minimum: `100`.                              |
 | `enableUnusedImport` | `boolean` | `true`  | When `false`, unused `using` import warnings are suppressed entirely.                                                                                                                                  |
+| `enableConstStaticInitCheck` | `boolean` | `true` | When `false`, the warning for a `const static` field initialized from another class's field (which may not be loaded yet) is suppressed. |
 
 > 💾 The LSP server restarts automatically whenever `fan.config.json` is saved.
 

@@ -8,6 +8,39 @@ class FantomLexerTest : Test
 // FantomScanner — basic advancement
 //////////////////////////////////////////////////////////////////////////
 
+  Void testDocCommentIsLineCommentToken()
+  {
+    toks := FantomLexer.tokenize("** it's a doc\nInt a := 1")
+    verifyEq(toks.first.kind, TokenKind.lineComment)
+    verifyEq(toks.first.text, "** it's a doc")
+    verifyNull(toks.find |t| { t.kind == TokenKind.charLit })
+  }
+
+  Void testDoubleStarInsideStringIsNotAComment()
+  {
+    toks := FantomLexer.tokenize("x := \"a ** b\"")
+    verifyNull(toks.find |t| { t.kind == TokenKind.lineComment })
+    verifyNotNull(toks.find |t| { t.kind == TokenKind.strLit })
+  }
+
+  Void testDoubleStarAfterCodeIsNotAComment()
+  {
+    toks := FantomLexer.tokenize("a := b ** c")
+    verifyNull(toks.find |t| { t.kind == TokenKind.lineComment })
+  }
+
+  Void testIndentedDocCommentIsComment()
+  {
+    toks := FantomLexer.tokenize("  \t** doc")
+    verifyNotNull(toks.find |t| { t.kind == TokenKind.lineComment })
+  }
+
+  Void testBlockDocCommentStaysBlockComment()
+  {
+    toks := FantomLexer.tokenize("/** x */ Int a")
+    verifyEq(toks.first.kind, TokenKind.blockComment)
+  }
+
   Void testScannerAdvanceReturnsChars()
   {
     s := FantomScanner("abc")
