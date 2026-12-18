@@ -8,10 +8,10 @@
  * A task that throws or rejects does not stop later tasks from running.
  */
 export class SerialQueue {
-  private tail: Promise<void> = Promise.resolve();
+  private tail: Promise<unknown> = Promise.resolve();
 
   /** Appends `task` to the queue; resolves when that task has finished. */
-  enqueue(task: () => Promise<void>): Promise<void> {
+  enqueue<T = void>(task: () => Promise<T>): Promise<T> {
     const run = this.tail.then(task);
     this.tail = run.catch(() => undefined);
     return run;

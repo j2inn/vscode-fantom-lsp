@@ -117,8 +117,8 @@ class FantomLexer
         continue
       }
 
-      // ---- line comment // ... ----
-      if (ch == '/' && _peek(1) == '/')
+      // ---- line comment // ... or doc comment ** ... ----
+      if ((ch == '/' && _peek(1) == '/') || (ch == '*' && _peek(1) == '*' && _atLineStart(pos)))
       {
         buf := StrBuf()
         while (pos < src.size && src[pos] != '\n' && src[pos] != '\r')
@@ -237,6 +237,14 @@ class FantomLexer
     }
 
     return tokens
+  }
+
+  ** True when only blanks precede `at` on its line (a '**' doc comment starts a line).
+  private Bool _atLineStart(Int at)
+  {
+    k := at - 1
+    while (k >= 0 && (src[k] == ' ' || src[k] == '\t')) k--
+    return k < 0 || src[k] == '\n' || src[k] == '\r'
   }
 
   private Int? _peek(Int offset) { (pos + offset) < src.size ? src[pos + offset] : null }

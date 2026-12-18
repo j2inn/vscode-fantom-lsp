@@ -1065,13 +1065,20 @@ class ProjectIndex
       // the opening '{') must not be mistaken for the method already having
       // ended just because braceDepth hasn't risen past methodBraceDepth —
       // it only rises once the real body brace is reached.
-      if (currentMethod != null && braceDepth > methodBraceDepth)
+      // A one-line body ("Void foo() { doStuff() }") opens and closes on the
+      // declaration line, so depth never rises: that line also counts as started.
+      // The line must also close every '(' it opens: a multi-line signature whose
+      // first line holds a "{ }" (e.g. a closure default) has not reached its body yet.
+      sameLineBody := (i == currentMethodStartLine && lineOpenBraces > 0 &&
+                       lineOpenBraces == lineCloseBraces &&
+                       countChar(maskedLines[i], '(') == countChar(maskedLines[i], ')'))
+      if (currentMethod != null && (braceDepth > methodBraceDepth || sameLineBody))
         methodBodyStarted = true
 
       // Check if we exited the method scope.
       // Either on a later line, or on the same line if braces are balanced
       // (e.g., "Void foo() { doStuff() }")
-      sameLineBalancedMethod := (i == currentMethodStartLine && lineOpenBraces > 0 && lineOpenBraces == lineCloseBraces)
+      sameLineBalancedMethod := sameLineBody
       if (currentMethod != null && methodBodyStarted && braceDepth <= methodBraceDepth &&
           (i > currentMethodStartLine || sameLineBalancedMethod))
       {
@@ -1408,6 +1415,11 @@ class ProjectIndex
     if (trimmed.startsWith("//") || trimmed.startsWith("@") ||
         trimmed.startsWith("*") || trimmed.startsWith("{") ||
         trimmed.startsWith("}")) return null
+
+    // A '(' after ':=' belongs to a field initializer (e.g. "static const Foo x := Foo()"),
+    // never to a method declaration.
+    walrusIdx := trimmed.index(":=")
+    if (walrusIdx != null) trimmed = trimmed[0 ..< walrusIdx]
 
     // Look for pattern: word( where word is preceded by a type or modifier
     parenIdx := trimmed.index("(")

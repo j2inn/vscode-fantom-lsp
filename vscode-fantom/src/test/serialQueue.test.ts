@@ -61,6 +61,11 @@ async function main(): Promise<void> {
     assert.ok(ran, 'task enqueued after a failure must still run');
   });
 
+  await test('resolves with the value returned by the task', async () => {
+    const queue = new SerialQueue();
+    assert.strictEqual(await queue.enqueue(async () => 42), 42);
+  });
+
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) { process.exit(1); }
 }

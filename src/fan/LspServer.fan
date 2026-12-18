@@ -136,6 +136,8 @@ class LspServer
 
   ** Whether to report unused 'using' imports (from initializationOptions / fan.config.json)
   private Bool enableUnusedImport := true
+  ** Warn on const static fields initialized from another class's field (fan.config.json: enableConstStaticInitCheck)
+  private Bool enableConstStaticInitCheck := true
 
   ** Whether to suppress the boot-time "warnings found" popup (from initializationOptions)
   private Bool suppressWarningPopup := false
@@ -230,7 +232,7 @@ class LspServer
   {
     return (LspDiagnostic[]) underIndexLock |->Obj?|
     {
-      diagnostics.analyze(uri, text, projectIndex, pedanticMode, enableUnusedImport)
+      diagnostics.analyze(uri, text, projectIndex, pedanticMode, enableUnusedImport, enableConstStaticInitCheck)
     }
   }
 
@@ -434,6 +436,8 @@ class LspServer
       if (pm is Bool) pedanticMode = (Bool)pm
       ui := initOptions["enableUnusedImport"]
       if (ui is Bool) enableUnusedImport = (Bool)ui
+      cs := initOptions["enableConstStaticInitCheck"]
+      if (cs is Bool) enableConstStaticInitCheck = (Bool)cs
       sw := initOptions["suppressWarningPopup"]
       if (sw is Bool) suppressWarningPopup = (Bool)sw
       inlayOpts := initOptions["inlayHints"] as Str:Obj?
